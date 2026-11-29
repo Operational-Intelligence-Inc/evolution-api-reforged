@@ -2,8 +2,7 @@ import { prismaRepository } from '@api/server.module';
 import { configService, Database } from '@config/env.config';
 import { Logger } from '@config/logger.config';
 import { IsOnWhatsapp, Prisma } from '@prisma/client';
-import { shouldRefreshRow } from '@utils/onWhatsappCachePurge';
-import dayjs from 'dayjs';
+import { purgeCutoff, shouldRefreshRow } from '@utils/onWhatsappCachePurge';
 
 const logger = new Logger('OnWhatsappCache');
 
@@ -165,6 +164,11 @@ export async function saveOnWhatsappCache(data: ISaveOnWhatsappCacheParams[]) {
     return;
   }
 
+  const now = new Date();
+  const days = configService.get<Database>('DATABASE').SAVE_DATA.IS_ON_WHATSAPP_DAYS;
+  // Unchanged rows seen again, refreshed together after the loop (see below).
+  const refreshIds: string[] = [];
+
   // Processa todos os itens em paralelo para melhor performance
   const processingPromises = data.map(async (item) => {
     try {
@@ -236,20 +240,8 @@ export async function saveOnWhatsappCache(data: ISaveOnWhatsappCacheParams[]) {
         if (isDataSame) {
           // Unchanged, but seen again: refresh "updatedAt" (at most daily) so a number still in use doesn't expire
           // from the cache and get purged (see #99).
-          if (
-            shouldRefreshRow(
-              existingRecord.updatedAt,
-              new Date(),
-              configService.get<Database>('DATABASE').SAVE_DATA.IS_ON_WHATSAPP_DAYS,
-            )
-          ) {
-            logger.verbose(`[saveOnWhatsappCache] Data for ${remoteJid} is up-to-date. Refreshing updatedAt.`);
-            // updateMany: the purge may have deleted the row meanwhile; then there is nothing to refresh.
-            await prismaRepository.isOnWhatsapp.updateMany({
-              where: { id: existingRecord.id },
-              data: { updatedAt: new Date() },
-            });
-            return;
+          if (shouldRefreshRow(existingRecord.updatedAt, now, days)) {
+            refreshIds.push(existingRecord.id);
           }
           logger.verbose(`[saveOnWhatsappCache] Data for ${remoteJid} is already up-to-date. Skipping update.`);
           return; // Pula para o próximo item
@@ -281,6 +273,21 @@ export async function saveOnWhatsappCache(data: ISaveOnWhatsappCacheParams[]) {
 
   // Espera todas as operações paralelas terminarem
   await Promise.allSettled(processingPromises);
+
+  // One statement per chunk rather than one per row. updateMany: the purge may have deleted a row meanwhile; then
+  // there is nothing to refresh.
+  const REFRESH_CHUNK = 5000;
+  for (let i = 0; i < refreshIds.length; i += REFRESH_CHUNK) {
+    try {
+      await prismaRepository.isOnWhatsapp.updateMany({
+        where: { id: { in: refreshIds.slice(i, i + REFRESH_CHUNK) } },
+        data: { updatedAt: now },
+      });
+    } catch (e) {
+      logger.error(`[saveOnWhatsappCache] Error refreshing updatedAt for ${refreshIds.length} row(s): `);
+      logger.error(e);
+    }
+  }
 }
 
 export async function getOnWhatsappCache(remoteJids: string[]) {
@@ -299,7 +306,8 @@ export async function getOnWhatsappCache(remoteJids: string[]) {
 
     const onWhatsappCache = await findCachedRecords(
       remoteJidsWithoutPlus,
-      dayjs().subtract(configService.get<Database>('DATABASE').SAVE_DATA.IS_ON_WHATSAPP_DAYS, 'days').toDate(),
+      // The purge's cutoff, so what is read and what is kept can't drift apart (#99).
+      purgeCutoff(new Date(), configService.get<Database>('DATABASE').SAVE_DATA.IS_ON_WHATSAPP_DAYS),
     );
 
     results = onWhatsappCache.map((item) => ({

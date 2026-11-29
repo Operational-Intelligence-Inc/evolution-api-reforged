@@ -17,7 +17,10 @@
 /** `Contact.pushName` is VARCHAR(100). */
 export const CONTACT_NAME_MAX = 100;
 
-export type ContactNameSource = 'name' | 'notify' | 'verifiedName';
+/** Name sources by precedence, highest first. */
+const NAME_SOURCES = ['name', 'notify', 'verifiedName'] as const;
+
+export type ContactNameSource = (typeof NAME_SOURCES)[number];
 
 export interface ContactNames {
   id?: string;
@@ -60,7 +63,7 @@ export function isPlaceholderContactName(pushName: string | null | undefined, ji
 
 /** The best real name the contact carries, by precedence, or undefined when it carries none. */
 export function pickContactName(contact: ContactNames): PickedContactName | undefined {
-  for (const source of ['name', 'notify', 'verifiedName'] as const) {
+  for (const source of NAME_SOURCES) {
     const name = cleanContactName(contact[source]);
     if (name && !isPlaceholderContactName(name, contact.id)) return { name, source };
   }
@@ -83,14 +86,14 @@ export function shouldReplaceContactName(
  * names a contact twice can't write both.
  */
 export function bestNamesByJid(contacts: ContactNames[]): Map<string, PickedContactName> {
-  const rank: Record<ContactNameSource, number> = { name: 0, notify: 1, verifiedName: 2 };
+  const rank = (source: ContactNameSource) => NAME_SOURCES.indexOf(source);
   const best = new Map<string, PickedContactName>();
   for (const contact of contacts) {
     if (!contact.id) continue;
     const picked = pickContactName(contact);
     if (!picked) continue;
     const current = best.get(contact.id);
-    if (!current || rank[picked.source] <= rank[current.source]) best.set(contact.id, picked);
+    if (!current || rank(picked.source) <= rank(current.source)) best.set(contact.id, picked);
   }
   return best;
 }
