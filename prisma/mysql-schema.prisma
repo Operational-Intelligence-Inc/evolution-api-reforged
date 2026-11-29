@@ -657,6 +657,9 @@ model IsOnWhatsapp {
   jidOptions String
   createdAt  DateTime @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamp
   updatedAt  DateTime @updatedAt @db.Timestamp
+
+  // Serves the retention purge (src/utils/onWhatsappCachePurge.ts, see #99).
+  @@index([updatedAt])
 }
 
 model N8n {

@@ -7,11 +7,12 @@ import '@utils/redactConsole';
 import { ProviderFiles } from '@api/provider/sessions';
 import { PrismaRepository } from '@api/repository/repository.service';
 import { HttpStatus, router } from '@api/routes/index.router';
-import { eventManager, waMonitor } from '@api/server.module';
+import { eventManager, prismaRepository as sharedPrismaRepository, waMonitor } from '@api/server.module';
 import {
   Auth,
   configService,
   Cors,
+  Database,
   HttpServer,
   ProviderSession,
   Sentry as SentryConfig,
@@ -21,6 +22,7 @@ import { onUnexpectedError } from '@config/error.config';
 import { Logger } from '@config/logger.config';
 import { ROOT_DIR } from '@config/path.config';
 import * as Sentry from '@sentry/node';
+import { startOnWhatsappCachePurge } from '@utils/onWhatsappCachePurge';
 import { ServerUP } from '@utils/server-up';
 import axios from 'axios';
 import compression from 'compression';
@@ -163,6 +165,18 @@ async function bootstrap() {
 
   initWA().catch((error) => {
     logger.error('Error loading instances: ' + error);
+  });
+
+  // Deletes "IsOnWhatsapp" rows the cache no longer reads (see #99).
+  const saveData = configService.get<Database>('DATABASE').SAVE_DATA;
+  startOnWhatsappCachePurge({
+    repository: sharedPrismaRepository,
+    settings: {
+      enabled: saveData.IS_ON_WHATSAPP,
+      purge: saveData.IS_ON_WHATSAPP_PURGE,
+      days: saveData.IS_ON_WHATSAPP_DAYS,
+    },
+    logger: new Logger('OnWhatsappCachePurge'),
   });
 
   onUnexpectedError();
