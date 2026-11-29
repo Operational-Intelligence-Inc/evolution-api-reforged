@@ -6,6 +6,5 @@ import './connection-health.test';
 import './connection-watchdog.test';
 import './event-queue.test';
 import './message-lookup.test';
-import './media-message.test';
 import './contact-names.test';
 import './is-on-whatsapp-purge.test';

@@ -25,12 +25,13 @@ jobs:
     permissions:
       contents: write
       packages: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
     steps:
       - name: Check the pre-release
         id: check
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           version="${INPUT_VERSION#v}"
@@ -80,7 +81,5 @@ jobs:
 
       - name: Mark the GitHub Release as latest
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
           VERSION: ${{ steps.check.outputs.version }}
         run: gh release edit "v$VERSION" --repo "$REPO" --prerelease=false --latest

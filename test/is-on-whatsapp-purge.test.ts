@@ -5,7 +5,6 @@ import {
   IsOnWhatsappPurgeRepository,
   parsePurgeFlag,
   purgeCutoff,
-  purgeDecision,
   purgeOnWhatsappCache,
   shouldRefreshRow,
   startOnWhatsappCachePurge,
@@ -79,17 +78,6 @@ describe('parsePurgeFlag', () => {
     assert.equal(parsePurgeFlag('true'), true);
     assert.equal(parsePurgeFlag('false'), false);
     assert.equal(parsePurgeFlag(' FALSE '), false);
-  });
-});
-
-describe('purgeDecision', () => {
-  it('runs only while the cache is on, the purge is not opted out and the retention period is positive', () => {
-    assert.deepEqual(purgeDecision({ enabled: true, purge: true, days: 7 }), { run: true });
-    assert.equal(purgeDecision({ enabled: false, purge: true, days: 7 }).run, false);
-    assert.equal(purgeDecision({ enabled: true, purge: false, days: 7 }).run, false);
-    assert.equal(purgeDecision({ enabled: true, purge: true, days: 0 }).run, false);
-    assert.equal(purgeDecision({ enabled: true, purge: true, days: -1 }).run, false);
-    assert.equal(purgeDecision({ enabled: true, purge: true, days: Number.NaN }).run, false);
   });
 });
 
@@ -215,16 +203,16 @@ describe('startOnWhatsappCachePurge', () => {
     }
     assert.deepEqual(logger.lines, []);
 
-    assert.equal(
-      startOnWhatsappCachePurge({
-        repository: t.repository,
-        settings: { enabled: true, purge: true, days: NaN },
-        logger,
-      }),
-      null,
+    for (const days of [Number.NaN, 0, -1]) {
+      assert.equal(
+        startOnWhatsappCachePurge({ repository: t.repository, settings: { enabled: true, purge: true, days }, logger }),
+        null,
+      );
+    }
+    assert.deepEqual(
+      logger.lines.map((line) => line.level),
+      ['warn', 'warn', 'warn'],
     );
-    assert.equal(logger.lines.length, 1);
-    assert.equal(logger.lines[0].level, 'warn');
     assert.equal(t.calls.findMany, 0);
   });
 
