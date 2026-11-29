@@ -1,3 +1,12 @@
+# Unreleased
+
+### Changed
+
+* **Two unused PostgreSQL indexes are dropped** (migration `20261129130000_drop_unused_indexes`). Neither was created by a migration: both were added by hand from operator notes, and neither had been used. `DROP INDEX IF EXISTS`, so databases without them are unaffected.
+  * `isonwhatsapp_jidoptions_trgm`, a trigram index on `"IsOnWhatsapp"."jidOptions"`. It served a `LIKE` lookup that the cache stopped making in #32. It still slowed every write to the table.
+  * `message_lid_chat_idx`, a partial index on `"Message"` for LID chats, superseded by `message_lid_alt_idx`.
+  * Each drop briefly locks its table. To skip the wait on a busy server, run `DROP INDEX CONCURRENTLY IF EXISTS` for both by hand before upgrading.
+
 # 3.4.0 (2026-11-29)
 
 ### Changed
