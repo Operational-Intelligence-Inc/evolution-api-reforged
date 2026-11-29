@@ -1,4 +1,4 @@
-# Unreleased
+# 3.4.1 (2026-11-29)
 
 ### Changed
 
