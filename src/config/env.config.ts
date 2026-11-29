@@ -3,6 +3,7 @@ import {
   parseWatchdogMode,
   WatchdogMode,
 } from '@api/integrations/channel/whatsapp/connection-watchdog';
+import { parsePurgeFlag } from '@utils/onWhatsappCachePurge';
 import { isBooleanString } from 'class-validator';
 import dotenv from 'dotenv';
 
@@ -96,6 +97,7 @@ export type SaveData = {
   LABELS: boolean;
   IS_ON_WHATSAPP: boolean;
   IS_ON_WHATSAPP_DAYS: number;
+  IS_ON_WHATSAPP_PURGE: boolean;
 };
 
 export type DBConnection = {
@@ -562,6 +564,7 @@ export class ConfigService {
           LABELS: process.env?.DATABASE_SAVE_DATA_LABELS === 'true',
           IS_ON_WHATSAPP: process.env?.DATABASE_SAVE_IS_ON_WHATSAPP === 'true',
           IS_ON_WHATSAPP_DAYS: Number.parseInt(process.env?.DATABASE_SAVE_IS_ON_WHATSAPP_DAYS ?? '7'),
+          IS_ON_WHATSAPP_PURGE: parsePurgeFlag(process.env?.DATABASE_SAVE_IS_ON_WHATSAPP_PURGE),
         },
         DELETE_DATA: {
           LOGICAL_MESSAGE_DELETE: process.env?.DATABASE_DELETE_MESSAGE === 'true',

@@ -1,3 +1,17 @@
+# Unreleased
+
+### Changed
+
+* **Expired `IsOnWhatsapp` rows are now deleted** (closes #99). The "is on WhatsApp" cache kept every phone number any instance had seen, forever, though lookups ignore rows older than `DATABASE_SAVE_IS_ON_WHATSAPP_DAYS` (default 7).
+  * While `DATABASE_SAVE_IS_ON_WHATSAPP=true`, an hourly purge deletes rows whose `updatedAt` is older than `DATABASE_SAVE_IS_ON_WHATSAPP_DAYS`. It runs once at startup too, so the first run on an existing server removes the backlog.
+  * Only rows the cache already ignored are removed. Old `jidOptions` variants and the `lid` flag on those rows are lost; the next lookup rebuilds them from WhatsApp.
+* **Numbers still in use stay cached.** Saving a number whose cached data hadn't changed skipped the write, so its `updatedAt` never moved: every number expired after `DATABASE_SAVE_IS_ON_WHATSAPP_DAYS` however often it was seen, and from then on every `whatsappNumber()` lookup of it missed the cache and asked WhatsApp.
+  * Seeing a number again (a message, a contact or group sync, a lookup) now refreshes its `updatedAt` when the row is more than a day old (or half of `DATABASE_SAVE_IS_ON_WHATSAPP_DAYS`, if shorter). At most one write per number per day, not one per message.
+  * An expired row is refreshed too, so a number seen again is cached again. Numbers no longer seen expire and are purged.
+  * Rows are deleted 5,000 at a time by primary key. Safe with several replicas. Each run logs one line with the count removed.
+  * New index `IsOnWhatsapp_updatedAt_idx` (PostgreSQL and MySQL migrations) keeps each batch from scanning the table.
+  * `DATABASE_SAVE_IS_ON_WHATSAPP_PURGE=false` keeps the old behaviour. A `DATABASE_SAVE_IS_ON_WHATSAPP_DAYS` that is not a positive number disables the purge with a warning.
+
 # 3.3.4 (2026-11-25)
 
 ### Fixed

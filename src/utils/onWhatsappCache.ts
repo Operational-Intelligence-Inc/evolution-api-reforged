@@ -2,6 +2,7 @@ import { prismaRepository } from '@api/server.module';
 import { configService, Database } from '@config/env.config';
 import { Logger } from '@config/logger.config';
 import { IsOnWhatsapp, Prisma } from '@prisma/client';
+import { shouldRefreshRow } from '@utils/onWhatsappCachePurge';
 import dayjs from 'dayjs';
 
 const logger = new Logger('OnWhatsappCache');
@@ -233,6 +234,23 @@ export async function saveOnWhatsappCache(data: ISaveOnWhatsappCacheParams[]) {
           existingRecord.lid === dataPayload.lid;
 
         if (isDataSame) {
+          // Unchanged, but seen again: refresh "updatedAt" (at most daily) so a number still in use doesn't expire
+          // from the cache and get purged (see #99).
+          if (
+            shouldRefreshRow(
+              existingRecord.updatedAt,
+              new Date(),
+              configService.get<Database>('DATABASE').SAVE_DATA.IS_ON_WHATSAPP_DAYS,
+            )
+          ) {
+            logger.verbose(`[saveOnWhatsappCache] Data for ${remoteJid} is up-to-date. Refreshing updatedAt.`);
+            // updateMany: the purge may have deleted the row meanwhile; then there is nothing to refresh.
+            await prismaRepository.isOnWhatsapp.updateMany({
+              where: { id: existingRecord.id },
+              data: { updatedAt: new Date() },
+            });
+            return;
+          }
           logger.verbose(`[saveOnWhatsappCache] Data for ${remoteJid} is already up-to-date. Skipping update.`);
           return; // Pula para o próximo item
         }
