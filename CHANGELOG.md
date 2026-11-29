@@ -1,3 +1,13 @@
+# 3.4.2 (2026-11-29)
+
+### Changed
+
+* **Fewer writes when unchanged `IsOnWhatsapp` rows are seen again.** The daily `updatedAt` refresh added in 3.4.0 sent one `UPDATE` per number, all at once, which could tie up the database connection pool during a large contact or history sync. It now sends one `UPDATE` per 5,000 numbers after the batch.
+* **Cache lookups and the purge use the same cutoff.** Lookups computed it in calendar days, so around a daylight-saving change they could disagree with the purge by up to an hour.
+* **`POST /chat/getBase64FromMediaMessage` unwraps messages with Baileys' own helper.** Besides the wrappers handled before (disappearing, view-once, document with caption, album item), it now also unwraps edited and `viewOnceMessageV2Extension` messages.
+* **Live contact updates rename existing rows by the same rule as history sync** (see 3.3.4). A rename now applies only if the stored name hasn't changed since it was read, so a name written by another event in the meantime is kept.
+* Internal cleanups, no behaviour change: one copy of the full-key message query, simpler purge settings check.
+
 # 3.4.1 (2026-11-29)
 
 ### Changed
