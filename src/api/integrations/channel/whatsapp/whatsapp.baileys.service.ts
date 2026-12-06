@@ -846,7 +846,7 @@ export class BaileysStartupService extends ChannelStartupService {
   private async getMessage(key: proto.IMessageKey, full = false) {
     try {
       const webMessageInfo = (await this.prismaRepository.$queryRaw(
-        idOnlyQuery(this.instanceId, key.id),
+        idOnlyQuery(this.instanceId, key),
       )) as proto.IWebMessageInfo[];
 
       if (full) {

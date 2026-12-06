@@ -1,48 +1,8 @@
-diff --git a/node_modules/baileys/lib/Socket/messages-recv.js b/node_modules/baileys/lib/Socket/messages-recv.js
---- a/node_modules/baileys/lib/Socket/messages-recv.js
-+++ b/node_modules/baileys/lib/Socket/messages-recv.js
-@@ -1576,11 +1576,25 @@ export const makeMessagesRecvSocket = (config) => {
-             return exec(node, false).catch(err => onUnexpectedError(err, identifier));
-         }
-     };
-+    // Some accounts now get contacts' statuses as a top-level <status> stanza
-+    // instead of <message from="status@broadcast">. It isn't decoded here, but it
-+    // must be acked: otherwise the server ends the stream ~50 minutes later with
-+    // <stream:error><ack class="status"/></stream:error> and holds back new messages.
-+    // Backport of WhiskeySockets/Baileys#2883.
-+    const handleStatus = async (node) => {
-+        try {
-+            await sendMessageAck(node);
-+        }
-+        catch (error) {
-+            onUnexpectedError(error, 'acking status stanza');
-+        }
-+    };
-     const offlineNodeProcessor = makeOfflineNodeProcessor(new Map([
-         ['message', handleMessage],
-         ['call', handleCall],
-         ['receipt', handleReceipt],
--        ['notification', handleNotification]
-+        ['notification', handleNotification],
-+        ['status', handleStatus]
-     ]), {
-         isWsOpen: () => ws.isOpen,
-         onUnexpectedError,
-@@ -1621,6 +1635,10 @@ export const makeMessagesRecvSocket = (config) => {
-     ws.on('CB:notification', async (node) => {
-         await processNode('notification', node, 'handling notification', handleNotification);
-     });
-+    ws.on('CB:status', async (node) => {
-+        // processNode acks ignored JIDs itself, outside handleStatus' try/catch
-+        await processNode('status', node, 'acking status stanza', handleStatus).catch(error => onUnexpectedError(error, 'acking status stanza'));
-+    });
-     ws.on('CB:ack,class:message', (node) => {
-         handleBadAck(node).catch(error => onUnexpectedError(error, 'handling bad ack'));
-     });
 diff --git a/node_modules/baileys/lib/Socket/socket.js b/node_modules/baileys/lib/Socket/socket.js
+index 2d6aa90..22c56bd 100644
 --- a/node_modules/baileys/lib/Socket/socket.js
 +++ b/node_modules/baileys/lib/Socket/socket.js
-@@ -19,7 +19,7 @@
+@@ -20,7 +20,7 @@ import { executeWMexQuery } from './mex.js';
   * - query phone connection
   */
  export const makeSocket = (config) => {
@@ -51,7 +11,7 @@ diff --git a/node_modules/baileys/lib/Socket/socket.js b/node_modules/baileys/li
      const publicWAMBuffer = new BinaryInfo();
      let serverTimeOffsetMs = 0;
      const uqTagId = generateMdTagPrefix();
-@@ -842,12 +842,14 @@
+@@ -1303,12 +1303,14 @@ export const makeSocket = (config) => {
      // update credentials when required
      ev.on('creds.update', update => {
          const name = update.me?.name;
@@ -70,18 +30,10 @@ diff --git a/node_modules/baileys/lib/Socket/socket.js b/node_modules/baileys/li
                  logger.warn({ trace: err.stack }, 'error in sending presence update on name change');
              });
 diff --git a/node_modules/baileys/lib/Utils/validate-connection.js b/node_modules/baileys/lib/Utils/validate-connection.js
+index 17c14bd..feb6bbf 100644
 --- a/node_modules/baileys/lib/Utils/validate-connection.js
 +++ b/node_modules/baileys/lib/Utils/validate-connection.js
-@@ -28,7 +28,7 @@
- };
- const PLATFORM_MAP = {
-     'Mac OS': proto.ClientPayload.WebInfo.WebSubPlatform.DARWIN,
--    Windows: proto.ClientPayload.WebInfo.WebSubPlatform.WIN32
-+    Windows: proto.ClientPayload.WebInfo.WebSubPlatform.WIN_HYBRID
- };
- const getWebInfo = (config) => {
-     let webSubPlatform = proto.ClientPayload.WebInfo.WebSubPlatform.WEB_BROWSER;
-@@ -85,6 +85,10 @@
+@@ -85,6 +85,10 @@ export const generateRegistrationNode = ({ registrationId, signedPreKey, signedI
          platformType: getPlatformType(config.browser[1]),
          requireFullSync: config.syncFullHistory,
          historySyncConfig: {
