@@ -94,9 +94,22 @@ describe('alternateChatQuery', () => {
 
 describe('idOnlyQuery', () => {
   it('is ordered and limited, so a shared id returns the same row every time', () => {
-    const query = idOnlyQuery('inst-1', 'ABC');
+    const query = idOnlyQuery('inst-1', { id: 'ABC' });
 
     assert.match(text(query), /ORDER BY "messageTimestamp" DESC, "id" DESC LIMIT 1$/);
     assert.deepEqual(query.values, ['inst-1', 'ABC']);
+  });
+
+  it('matches only sent rows for a sent key, so a retry receipt cannot re-send a received message', () => {
+    const query = idOnlyQuery('inst-1', { id: 'ABC', fromMe: true });
+
+    assert.match(text(query), /AND \("key"->>'fromMe'\)::boolean = true ORDER BY/);
+    assert.deepEqual(query.values, ['inst-1', 'ABC']);
+  });
+
+  it('matches either direction for a received or unmarked key', () => {
+    for (const key of [{ id: 'ABC', fromMe: false }, { id: 'ABC' }]) {
+      assert.doesNotMatch(text(idOnlyQuery('inst-1', key)), /fromMe/);
+    }
   });
 });
