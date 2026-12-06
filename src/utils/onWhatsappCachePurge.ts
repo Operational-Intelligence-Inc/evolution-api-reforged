@@ -9,8 +9,10 @@
  * Kept free of the app's module graph (server.module, env.config) so the tests can drive it with a fake repository.
  */
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** How often the purge runs. A row outlives its retention period by at most this much. */
-export const PURGE_INTERVAL_MS = 60 * 60 * 1000;
+export const PURGE_INTERVAL_MS = DAY_MS / 24;
 
 /** Rows deleted per statement, so each one stays short on a large table. */
 export const PURGE_BATCH_SIZE = 5000;
@@ -48,33 +50,13 @@ export function parsePurgeFlag(value: string | undefined): boolean {
   return value?.trim().toLowerCase() !== 'false';
 }
 
-/**
- * Whether the purge should run, and why not when it shouldn't. A retention period that isn't a positive number
- * (unset, misspelled, 0) would make the cutoff now or invalid, so the purge refuses to start rather than empty the table.
- */
-export function purgeDecision(settings: PurgeSettings): { run: true } | { run: false; reason: string } {
-  if (!settings.enabled) {
-    return { run: false, reason: 'DATABASE_SAVE_IS_ON_WHATSAPP is off' };
-  }
-  if (!settings.purge) {
-    return { run: false, reason: 'DATABASE_SAVE_IS_ON_WHATSAPP_PURGE=false' };
-  }
-  if (!Number.isFinite(settings.days) || settings.days <= 0) {
-    return { run: false, reason: `DATABASE_SAVE_IS_ON_WHATSAPP_DAYS is not a positive number (${settings.days})` };
-  }
-  return { run: true };
-}
-
-/**
- * Rows last updated before this are never read again. Matches the reader's `updatedAt >= now - days` (dayjs subtracts
- * calendar days there; a DST shift moves the two by at most an hour, and only towards keeping a row longer).
- */
+/** Rows last updated before this are never read again: the reader (getOnWhatsappCache) uses the same cutoff. */
 export function purgeCutoff(now: Date, days: number): Date {
-  return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  return new Date(now.getTime() - days * DAY_MS);
 }
 
 /** A row confirmed again is refreshed at most this often, so a busy chat doesn't write the same row per message. */
-export const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
+export const REFRESH_AFTER_MS = DAY_MS;
 
 /**
  * Whether saveOnWhatsappCache() should bump the "updatedAt" of a row whose data hasn't changed. Without this a number
@@ -87,8 +69,8 @@ export function shouldRefreshRow(updatedAt: Date | null | undefined, now: Date, 
   if (!updatedAt) {
     return true;
   }
-  const retentionMs = Number.isFinite(days) && days > 0 ? days * 24 * 60 * 60 * 1000 : REFRESH_AFTER_MS * 2;
-  const refreshAfterMs = Math.min(REFRESH_AFTER_MS, retentionMs / 2);
+  // An invalid period (NaN fails `> 0`) falls back to daily.
+  const refreshAfterMs = days > 0 ? Math.min(REFRESH_AFTER_MS, (days * DAY_MS) / 2) : REFRESH_AFTER_MS;
   return now.getTime() - new Date(updatedAt).getTime() >= refreshAfterMs;
 }
 
@@ -138,27 +120,28 @@ export interface PurgeSchedulerOptions {
   settings: PurgeSettings;
   logger: PurgeLogger;
   intervalMs?: number;
-  batchSize?: number;
   now?: () => Date;
 }
 
 /**
  * Runs the purge once now (the first run on an existing server removes the backlog) and then every `intervalMs`.
- * Returns a stop function, or null when the settings say not to run. A run still in progress when the next one is due
- * is not overlapped. Errors are logged and the next run tries again.
+ * Returns a stop function, or null when the settings say not to run. A retention period that isn't a positive number
+ * (unset, misspelled, 0) would make the cutoff now or invalid, so the purge refuses to start rather than empty the table.
+ * A run still in progress when the next one is due is not overlapped. Errors are logged and the next run tries again.
  */
 export function startOnWhatsappCachePurge(options: PurgeSchedulerOptions): (() => void) | null {
   const { repository, settings, logger } = options;
   const intervalMs = options.intervalMs ?? PURGE_INTERVAL_MS;
-  const batchSize = options.batchSize ?? PURGE_BATCH_SIZE;
   const now = options.now ?? (() => new Date());
 
-  const decision = purgeDecision(settings);
-  if (decision.run === false) {
-    // Only worth a warning when the cache is on and its rows would otherwise be kept forever.
-    if (settings.enabled && settings.purge) {
-      logger.warn(`IsOnWhatsapp purge not started: ${decision.reason}`);
-    }
+  if (!settings.enabled || !settings.purge) {
+    return null;
+  }
+  if (!Number.isFinite(settings.days) || settings.days <= 0) {
+    // Worth a warning: the cache is on and its rows would otherwise be kept forever.
+    logger.warn(
+      `IsOnWhatsapp purge not started: DATABASE_SAVE_IS_ON_WHATSAPP_DAYS is not a positive number (${settings.days})`,
+    );
     return null;
   }
 
@@ -169,7 +152,7 @@ export function startOnWhatsappCachePurge(options: PurgeSchedulerOptions): (() =
     }
     running = true;
     try {
-      const deleted = await purgeOnWhatsappCache(repository, purgeCutoff(now(), settings.days), batchSize);
+      const deleted = await purgeOnWhatsappCache(repository, purgeCutoff(now(), settings.days));
       logger.info(`IsOnWhatsapp purge: removed ${deleted} row(s) older than ${settings.days} day(s)`);
     } catch (error) {
       logger.error(`IsOnWhatsapp purge failed: ${(error as Error)?.message ?? error}`);

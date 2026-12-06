@@ -1,3 +1,26 @@
+# 3.5.0 (2026-12-06)
+
+### Changed
+
+* **Baileys upgraded from 7.0.0-rc14 to 7.1.0.** This includes the 7.0.2 security fixes: the server certificate is now checked in the handshake, media downloads only go to WhatsApp hosts and verify the file's checksum, link previews skip private addresses, and malformed stanzas no longer crash the process. Stored sessions keep working without a new QR scan, per upstream.
+* **Contacts' status updates now arrive as messages when `readStatus` is on.** WhatsApp now sends some of them as a separate `<status>` stanza. We used to ack these without reading them; Baileys now decodes them. With `readStatus` off they are still dropped.
+* **Some Baileys calls now fail with a timeout error (408) instead of returning nothing** when WhatsApp doesn't answer in time.
+* Our Baileys patch is down to two changes: the push-name presence fix (3.3.1) and the ten-year history request (3.2.0). The `<status>` ack and the Windows identity fix are now upstream.
+
+### Security
+
+* **A contact can no longer get a message they sent us re-sent from our account.** Since 7.0.2, Baileys re-sends whatever the app's `getMessage` returns when a contact reports a message they couldn't decrypt, and leaves the check that the message is ours to the app (GHSA-mchp-4q3r-rw7m). Our lookup matched by id only; it now only returns messages we sent.
+
+# 3.4.2 (2026-11-29)
+
+### Changed
+
+* **Fewer writes when unchanged `IsOnWhatsapp` rows are seen again.** The daily `updatedAt` refresh added in 3.4.0 sent one `UPDATE` per number, all at once, which could tie up the database connection pool during a large contact or history sync. It now sends one `UPDATE` per 5,000 numbers after the batch.
+* **Cache lookups and the purge use the same cutoff.** Lookups computed it in calendar days, so around a daylight-saving change they could disagree with the purge by up to an hour.
+* **`POST /chat/getBase64FromMediaMessage` unwraps messages with Baileys' own helper.** Besides the wrappers handled before (disappearing, view-once, document with caption, album item), it now also unwraps edited and `viewOnceMessageV2Extension` messages.
+* **Live contact updates rename existing rows by the same rule as history sync** (see 3.3.4). A rename now applies only if the stored name hasn't changed since it was read, so a name written by another event in the meantime is kept.
+* Internal cleanups, no behaviour change: one copy of the full-key message query, simpler purge settings check.
+
 # 3.4.1 (2026-11-29)
 
 ### Changed

@@ -88,12 +88,18 @@ export function alternateChatQuery(instanceId: string, key: MessageKeyLike): Sql
  * Lookup by id alone, for callers with no chat to go on (Baileys' getMessage callback, which may pass the PN JID
  * for a row stored under the LID). Ordered so that when an id is shared by several chats it returns the same row
  * every time.
+ *
+ * A key marked as sent matches only sent rows. Baileys answers a retry receipt by re-sending, as our own, whatever
+ * getMessage returns for a fromMe key; without this a contact could ask for a message they sent us and get it
+ * back from our account (GHSA-mchp-4q3r-rw7m). A received key still matches either direction, as before.
  */
-export function idOnlyQuery(instanceId: string, id: string): Sql {
+export function idOnlyQuery(instanceId: string, key: MessageKeyLike): Sql {
+  const sentOnly = fromMeOf(key) ? sqltag`AND ("key"->>'fromMe')::boolean = true` : sqltag``;
   return sqltag`
     SELECT * FROM "Message"
     WHERE "instanceId" = ${instanceId}
-    AND "key"->>'id' = ${id}
+    AND "key"->>'id' = ${key.id}
+    ${sentOnly}
     ORDER BY "messageTimestamp" DESC, "id" DESC
     LIMIT 1
   `;

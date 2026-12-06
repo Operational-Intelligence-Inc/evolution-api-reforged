@@ -128,6 +128,7 @@ import makeWASocket, {
   MessageUpsertType,
   MessageUserReceiptUpdate,
   MiscMessageGenerationOptions,
+  normalizeMessageContent,
   ParticipantAction,
   prepareWAMessageMedia,
   Product,
@@ -167,7 +168,6 @@ import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './b
 import { ConnectionHealth, ConnectionHealthReport, LiveState } from './connection-health';
 import { ConnectionWatchdog, WATCHDOG_CHECK_INTERVAL_MS, WatchdogReport } from './connection-watchdog';
 import { bestNamesByJid, fallbackContactName, PickedContactName, shouldReplaceContactName } from './contact-names';
-import { unwrapMessageContent } from './media-message';
 import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './message-lookup';
 import { PendingMessageUpdates } from './pending-message-updates';
 import { decideOnClose, nextConflictCount, reconnectDelayMs, STABLE_CONNECTION_MS } from './reconnect.policy';
@@ -846,7 +846,7 @@ export class BaileysStartupService extends ChannelStartupService {
   private async getMessage(key: proto.IMessageKey, full = false) {
     try {
       const webMessageInfo = (await this.prismaRepository.$queryRaw(
-        idOnlyQuery(this.instanceId, key.id),
+        idOnlyQuery(this.instanceId, key),
       )) as proto.IWebMessageInfo[];
 
       if (full) {
@@ -1473,11 +1473,10 @@ export class BaileysStartupService extends ChannelStartupService {
       try {
         // Name precedence and when a name may replace a stored one: see contact-names.ts.
         const names = bestNamesByJid(contacts);
-        const nameOf = (jid: string) => names.get(jid)?.name ?? fallbackContactName(jid);
 
         const contactsRaw: any = contacts.map((contact) => ({
           remoteJid: contact.id,
-          pushName: nameOf(contact.id),
+          pushName: names.get(contact.id)?.name ?? fallbackContactName(contact.id),
           profilePicUrl: null,
           instanceId: this.instanceId,
         }));
@@ -1514,11 +1513,9 @@ export class BaileysStartupService extends ChannelStartupService {
         }
 
         const updatedContacts = await Promise.all(
-          contacts.map(async (contact) => ({
-            remoteJid: contact.id,
-            pushName: nameOf(contact.id),
-            profilePicUrl: (await this.profilePicture(contact.id)).profilePictureUrl,
-            instanceId: this.instanceId,
+          contactsRaw.map(async (contact) => ({
+            ...contact,
+            profilePicUrl: (await this.profilePicture(contact.remoteJid)).profilePictureUrl,
           })),
         );
 
@@ -1581,24 +1578,17 @@ export class BaileysStartupService extends ChannelStartupService {
       this.sendDataWebhook(Events.CONTACTS_UPDATE, contactsRaw);
 
       if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS) {
-        const existing = await this.prismaRepository.contact.findMany({
-          where: { instanceId: this.instanceId, remoteJid: { in: [...new Set(contactsRaw.map((c) => c.remoteJid))] } },
-          select: { remoteJid: true, pushName: true },
-        });
-        const storedNames = new Map(existing.map((row) => [row.remoteJid, row.pushName]));
-
-        const updateTransactions = contactsRaw.map((contact) => {
-          const picked = names.get(contact.remoteJid);
-          const rename =
-            storedNames.has(contact.remoteJid) &&
-            shouldReplaceContactName(storedNames.get(contact.remoteJid), picked, contact.remoteJid);
-          return this.prismaRepository.contact.upsert({
-            where: { remoteJid_instanceId: { remoteJid: contact.remoteJid, instanceId: contact.instanceId } },
-            create: { ...contact, pushName: picked?.name ?? fallbackContactName(contact.remoteJid) },
-            update: { profilePicUrl: contact.profilePicUrl, ...(rename ? { pushName: picked.name } : {}) },
-          });
-        });
-        await this.prismaRepository.$transaction(updateTransactions);
+        await this.prismaRepository.$transaction(
+          contactsRaw.map((contact) =>
+            this.prismaRepository.contact.upsert({
+              where: { remoteJid_instanceId: { remoteJid: contact.remoteJid, instanceId: contact.instanceId } },
+              create: { ...contact, pushName: contact.pushName ?? fallbackContactName(contact.remoteJid) },
+              update: { profilePicUrl: contact.profilePicUrl },
+            }),
+          ),
+        );
+        // A row that already existed gets a new name only by the rule in contact-names.ts.
+        await this.applyContactNames(names);
       }
 
       //const usersContacts = contactsRaw.filter((c) => c.remoteJid.includes('@s.whatsapp'));
@@ -1809,11 +1799,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
         // Every part carries the batch's contacts, to name senders; they are stored once.
         if (firstPart) {
-          // `notify` stays apart from `name`: a push name must not count as an address-book name (contact-names.ts).
           await this.contactHandle['contacts.upsert'](
-            contacts
-              .filter((c) => !!c.notify || !!c.name || !!c.verifiedName)
-              .map((c) => ({ id: c.id, name: c.name, notify: c.notify, verifiedName: c.verifiedName })),
+            contacts.filter((c) => !!c.notify || !!c.name || !!c.verifiedName),
           );
         }
 
@@ -4691,7 +4678,9 @@ export class BaileysStartupService extends ChannelStartupService {
         throw 'Message not found';
       }
 
-      msg.message = unwrapMessageContent(msg.message);
+      // Baileys' unwrap of the transparent wrappers (disappearing, view-once, document with caption, album item #91,
+      // edited, ...); a wrapper with no inner message is kept as it is.
+      msg.message = normalizeMessageContent(msg.message) ?? msg.message;
 
       if ('messageContextInfo' in msg.message && Object.keys(msg.message).length === 1) {
         this.logger.verbose('Message contains only messageContextInfo, skipping media processing');
@@ -5555,14 +5544,10 @@ export class BaileysStartupService extends ChannelStartupService {
       }
 
       const key = (data?.key ?? {}) as { id?: string; remoteJid?: string; fromMe?: boolean };
-      const [existing] = (await this.prismaRepository.$queryRaw`
-        SELECT * FROM "Message"
-        WHERE "instanceId" = ${this.instanceId}
-        AND "key"->>'remoteJid' = ${key.remoteJid}
-        AND "key"->>'id' = ${key.id}
-        AND ("key"->>'fromMe')::boolean = ${!!key.fromMe}
-        LIMIT 1
-      `) as Message[];
+      // The row that holds the unique key: its exact remoteJid, not the LID/PN alternate.
+      const [existing] = (await this.prismaRepository.$queryRaw(
+        fullKeyQuery(this.instanceId, { remoteJid: key.remoteJid, id: key.id, fromMe: key.fromMe }),
+      )) as Message[];
 
       if (!existing) {
         throw error;
