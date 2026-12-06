@@ -1,3 +1,16 @@
+# 3.5.0 (2026-12-06)
+
+### Changed
+
+* **Baileys upgraded from 7.0.0-rc14 to 7.1.0.** This includes the 7.0.2 security fixes: the server certificate is now checked in the handshake, media downloads only go to WhatsApp hosts and verify the file's checksum, link previews skip private addresses, and malformed stanzas no longer crash the process. Stored sessions keep working without a new QR scan, per upstream.
+* **Contacts' status updates now arrive as messages when `readStatus` is on.** WhatsApp now sends some of them as a separate `<status>` stanza. We used to ack these without reading them; Baileys now decodes them. With `readStatus` off they are still dropped.
+* **Some Baileys calls now fail with a timeout error (408) instead of returning nothing** when WhatsApp doesn't answer in time.
+* Our Baileys patch is down to two changes: the push-name presence fix (3.3.1) and the ten-year history request (3.2.0). The `<status>` ack and the Windows identity fix are now upstream.
+
+### Security
+
+* **A contact can no longer get a message they sent us re-sent from our account.** Since 7.0.2, Baileys re-sends whatever the app's `getMessage` returns when a contact reports a message they couldn't decrypt, and leaves the check that the message is ours to the app (GHSA-mchp-4q3r-rw7m). Our lookup matched by id only; it now only returns messages we sent.
+
 # 3.4.2 (2026-11-29)
 
 ### Changed
