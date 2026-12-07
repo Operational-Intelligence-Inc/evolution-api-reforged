@@ -8,3 +8,4 @@ import './event-queue.test';
 import './message-lookup.test';
 import './contact-names.test';
 import './is-on-whatsapp-purge.test';
+import './is-on-whatsapp-write.test';

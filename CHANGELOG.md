@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixed
+
+* **No more P2002 unique-constraint errors on `remoteJid` from the `IsOnWhatsapp` cache during large contact or history syncs** (#108). A batch naming the same contact twice wrote it twice in parallel, and two saves of the same number at once raced each other. A batch now writes each number once, merging the duplicates' LID alternates, and a save that loses the race merges into the row the other one created instead of logging an error and dropping its alternates.
+
 # 3.5.0 (2026-12-06)
 
 ### Changed
