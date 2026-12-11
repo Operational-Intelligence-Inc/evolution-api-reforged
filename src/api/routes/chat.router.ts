@@ -17,6 +17,7 @@ import {
   WhatsAppNumberDto,
 } from '@api/dto/chat.dto';
 import { InstanceDto } from '@api/dto/instance.dto';
+import { instanceSocketGuard } from '@api/guards/instance.guard';
 import { Query } from '@api/repository/repository.service';
 import { chatController } from '@api/server.module';
 import { Logger } from '@config/logger.config';
@@ -80,7 +81,7 @@ export class ChatRouter extends RouterBroker {
           return res.status(HttpStatus.BAD_REQUEST).json(error);
         }
       })
-      .post(this.routerPath('markMessageAsRead'), ...guards, async (req, res) => {
+      .post(this.routerPath('markMessageAsRead'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ReadMessageDto>({
           request: req,
           schema: readMessageSchema,
@@ -90,7 +91,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.CREATED).json(response);
       })
-      .post(this.routerPath('archiveChat'), ...guards, async (req, res) => {
+      .post(this.routerPath('archiveChat'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ArchiveChatDto>({
           request: req,
           schema: archiveChatSchema,
@@ -100,7 +101,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.CREATED).json(response);
       })
-      .post(this.routerPath('markChatUnread'), ...guards, async (req, res) => {
+      .post(this.routerPath('markChatUnread'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<MarkChatUnreadDto>({
           request: req,
           schema: markChatUnreadSchema,
@@ -110,7 +111,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.CREATED).json(response);
       })
-      .delete(this.routerPath('deleteMessageForEveryone'), ...guards, async (req, res) => {
+      .delete(this.routerPath('deleteMessageForEveryone'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<DeleteMessage>({
           request: req,
           schema: deleteMessageSchema,
@@ -141,7 +142,7 @@ export class ChatRouter extends RouterBroker {
         return res.status(HttpStatus.CREATED).json(response);
       })
       // TODO: corrigir updateMessage para medias tambem
-      .post(this.routerPath('updateMessage'), ...guards, async (req, res) => {
+      .post(this.routerPath('updateMessage'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<UpdateMessageDto>({
           request: req,
           schema: updateMessageSchema,
@@ -151,7 +152,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .post(this.routerPath('sendPresence'), ...guards, async (req, res) => {
+      .post(this.routerPath('sendPresence'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<null>({
           request: req,
           schema: presenceSchema,
@@ -161,7 +162,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.CREATED).json(response);
       })
-      .post(this.routerPath('updateBlockStatus'), ...guards, async (req, res) => {
+      .post(this.routerPath('updateBlockStatus'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<BlockUserDto>({
           request: req,
           schema: blockUserSchema,
@@ -222,7 +223,7 @@ export class ChatRouter extends RouterBroker {
         return res.status(HttpStatus.OK).json(response);
       })
       // Profile routes
-      .post(this.routerPath('fetchBusinessProfile'), ...guards, async (req, res) => {
+      .post(this.routerPath('fetchBusinessProfile'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ProfilePictureDto>({
           request: req,
           schema: profilePictureSchema,
@@ -242,7 +243,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .post(this.routerPath('updateProfileName'), ...guards, async (req, res) => {
+      .post(this.routerPath('updateProfileName'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ProfileNameDto>({
           request: req,
           schema: profileNameSchema,
@@ -252,7 +253,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .post(this.routerPath('updateProfileStatus'), ...guards, async (req, res) => {
+      .post(this.routerPath('updateProfileStatus'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ProfileStatusDto>({
           request: req,
           schema: profileStatusSchema,
@@ -262,7 +263,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .post(this.routerPath('updateProfilePicture'), ...guards, async (req, res) => {
+      .post(this.routerPath('updateProfilePicture'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ProfilePictureDto>({
           request: req,
           schema: profilePictureSchema,
@@ -272,7 +273,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .delete(this.routerPath('removeProfilePicture'), ...guards, async (req, res) => {
+      .delete(this.routerPath('removeProfilePicture'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ProfilePictureDto>({
           request: req,
           schema: profilePictureSchema,
@@ -282,7 +283,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .get(this.routerPath('fetchPrivacySettings'), ...guards, async (req, res) => {
+      .get(this.routerPath('fetchPrivacySettings'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<InstanceDto>({
           request: req,
           schema: null,
@@ -292,7 +293,7 @@ export class ChatRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .post(this.routerPath('updatePrivacySettings'), ...guards, async (req, res) => {
+      .post(this.routerPath('updatePrivacySettings'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<PrivacySettingDto>({
           request: req,
           schema: privacySettingsSchema,
