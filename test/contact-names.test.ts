@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   bestNamesByJid,
+  cleanChatName,
   cleanContactName,
   CONTACT_NAME_MAX,
   fallbackContactName,
@@ -31,6 +32,20 @@ describe('cleanContactName', () => {
     const cleaned = cleanContactName(long);
     assert.equal(Array.from(cleaned).length, CONTACT_NAME_MAX);
     assert.equal(cleaned, '😀'.repeat(CONTACT_NAME_MAX));
+  });
+});
+
+describe('cleanChatName', () => {
+  it('fits a long or NUL-bearing name into Chat.name (VARCHAR(100))', () => {
+    const cleaned = cleanChatName(`Gr\u0000oup ${'x'.repeat(150)}`);
+    assert.equal(Array.from(cleaned).length, CONTACT_NAME_MAX);
+    assert.ok(!cleaned.includes('\u0000'));
+    assert.ok(cleaned.startsWith('Group '));
+  });
+
+  it('leaves no name for a missing or blank one', () => {
+    assert.equal(cleanChatName(undefined), undefined);
+    assert.equal(cleanChatName('   '), undefined);
   });
 });
 
