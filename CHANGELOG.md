@@ -1,3 +1,9 @@
+# Unreleased
+
+### Added
+
+* **A failed group query says what kind of failure it was** (#120). When `GET /group/findGroupInfos` or `GET /group/participants` fails with anything other than `403` / `404`, the `500` body now carries `response.reason` beside `response.message`: `rate-overlimit` (WhatsApp is throttling this account's queries; back off), `connection-closed` (the instance has a socket but its connection is dead), `timed-out` (no answer in time; usually transient) or `unknown`. The value only ever comes from this fixed set, never from the error's text, so a client can branch on it again as it did on the error text before 3.6.2. `response.message` is unchanged.
+
 # 3.6.2 (2026-12-10)
 
 ### Fixed
