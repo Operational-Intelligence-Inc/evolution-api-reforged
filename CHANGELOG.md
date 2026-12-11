@@ -1,3 +1,9 @@
+# Unreleased
+
+### Added
+
+* **`GET /instance/connect` says why a pairing code was refused.** When WhatsApp refuses a pairing-code request, the QR object now carries `pairingCodeError: { reason, code? }` beside `pairingCode: null` — `reason` is WhatsApp's own error text (`rate-overlimit`, `bad-request`, …) or `unknown`, `code` its numeric code when sent. It is `null` once a code is issued and cleared by every new connect, so a client asking for a code can tell "refused" from "still waiting". The phone number is never included.
+
 # 3.6.0 (2026-12-10)
 
 ### Changed

@@ -170,6 +170,7 @@ import { ConnectionHealth, ConnectionHealthReport, LiveState } from './connectio
 import { ConnectionWatchdog, WATCHDOG_CHECK_INTERVAL_MS, WatchdogReport } from './connection-watchdog';
 import { bestNamesByJid, fallbackContactName, PickedContactName, shouldReplaceContactName } from './contact-names';
 import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './message-lookup';
+import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
 import { decideOnClose, nextConflictCount, reconnectDelayMs, STABLE_CONNECTION_MS } from './reconnect.policy';
 import { useVoiceCallsBaileys } from './voiceCalls/useVoiceCallsBaileys';
@@ -587,6 +588,7 @@ export class BaileysStartupService extends ChannelStartupService {
   public get qrCode(): wa.QrCode {
     return {
       pairingCode: this.instance.qrcode?.pairingCode,
+      pairingCodeError: this.instance.qrcode?.pairingCodeError ?? null,
       code: this.instance.qrcode?.code,
       base64: this.instance.qrcode?.base64,
       count: this.instance.qrcode?.count,
@@ -631,14 +633,21 @@ export class BaileysStartupService extends ChannelStartupService {
         await delay(1000);
         // Since Baileys 7.2.0 this throws when WhatsApp refuses the request (e.g. rate-overlimit). Send the QR code
         // without a pairing code rather than skip it.
+        // The refusal is kept on the QR object (pairingCodeError) so GET /instance/connect can say why there is no code.
         try {
           this.instance.qrcode.pairingCode = await this.client.requestPairingCode(this.phoneNumber);
+          this.instance.qrcode.pairingCodeError = null;
         } catch (error) {
-          this.logger.warn(`Pairing code request refused: ${error?.message ?? error}`);
+          const refusal = pairingRefusalOf(error);
+          this.logger.warn(
+            `Pairing code request refused: ${refusal.reason}${refusal.code ? ` (${refusal.code})` : ''} — ${error?.message ?? error}`,
+          );
           this.instance.qrcode.pairingCode = null;
+          this.instance.qrcode.pairingCodeError = refusal;
         }
       } else {
         this.instance.qrcode.pairingCode = null;
+        this.instance.qrcode.pairingCodeError = null;
       }
 
       qrcode.toDataURL(qr, optsQrcode, (error, base64) => {
@@ -1242,6 +1251,8 @@ export class BaileysStartupService extends ChannelStartupService {
     this.stopReconnecting();
     this.watchdog.reset();
     this.instance.qrcode.count = 0;
+    // A refusal belongs to the request that got it; a new connect asks again.
+    this.instance.qrcode.pairingCodeError = null;
     return this.openSocket(number);
   }
 
