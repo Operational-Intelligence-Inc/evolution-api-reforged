@@ -10,3 +10,4 @@ import './contact-names.test';
 import './is-on-whatsapp-purge.test';
 import './is-on-whatsapp-write.test';
 import './without-message-secrets.test';
+import './pairing-refusal.test';

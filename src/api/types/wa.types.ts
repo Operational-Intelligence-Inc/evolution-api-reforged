@@ -2,6 +2,8 @@
 import { JsonValue } from '@prisma/client/runtime/library';
 import { AuthenticationState, WAConnectionState } from 'baileys';
 
+import type { PairingRefusal } from '../integrations/channel/whatsapp/pairing-refusal';
+
 export enum Events {
   APPLICATION_STARTUP = 'application.startup',
   INSTANCE_CREATE = 'instance.create',
@@ -42,6 +44,8 @@ export declare namespace wa {
   export type QrCode = {
     count?: number;
     pairingCode?: string;
+    /** Why WhatsApp refused the last pairing-code request; null once a code was issued (see pairing-refusal.ts). */
+    pairingCodeError?: PairingRefusal | null;
     base64?: string;
     code?: string;
   };
