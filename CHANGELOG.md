@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixed
+
+* **A message that is already stored no longer logs an `ERROR` in Postgres** (#61). A redelivered message, or one history sync stored first, hit the unique key on `Message` (#9). Evolution handled it, but Postgres logged each one as `duplicate key value violates unique constraint "Message_instanceId_key_unique"`, with the full insert and the message key in plain text: about 15 an hour in production, burying real errors. On PostgreSQL the insert is now `ON CONFLICT DO NOTHING`, so a duplicate is a normal outcome. The stored row is still returned and nothing runs twice. MySQL keeps the insert-then-catch path.
+
 # 3.6.5 (2026-12-11)
 
 ### Fixed

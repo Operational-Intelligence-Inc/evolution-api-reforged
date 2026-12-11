@@ -184,6 +184,7 @@ import {
   shouldReplaceContactName,
 } from './contact-names';
 import { groupQueryFailureOf } from './group-query-error';
+import { insertUnlessStored } from './message-insert';
 import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './message-lookup';
 import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
@@ -5604,26 +5605,32 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private async insertMessageOnce(data: any): Promise<{ message: Message; created: boolean }> {
-    try {
-      return { message: await this.prismaRepository.message.create({ data }), created: true };
-    } catch (error) {
-      if (error?.code !== 'P2002') {
-        throw error;
-      }
+    const key = (data?.key ?? {}) as { id?: string; remoteJid?: string; fromMe?: boolean };
+    // Typed loosely: createManyAndReturn exists only in a client generated for PostgreSQL.
+    const messages = this.prismaRepository.message as unknown as {
+      createManyAndReturn: (args: { data: any[]; skipDuplicates: boolean }) => Promise<Message[]>;
+    };
+    const postgres = ['postgresql', 'psql_bouncer'].includes(this.configService.get<Database>('DATABASE').PROVIDER);
 
-      const key = (data?.key ?? {}) as { id?: string; remoteJid?: string; fromMe?: boolean };
+    const result = await insertUnlessStored<Message>({
+      // ON CONFLICT DO NOTHING: a duplicate is an empty result, not an ERROR in the Postgres log (#61).
+      insertSkippingDuplicate: postgres
+        ? () => messages.createManyAndReturn({ data: [data], skipDuplicates: true })
+        : undefined,
+      insert: () => this.prismaRepository.message.create({ data }),
       // The row that holds the unique key: its exact remoteJid, not the LID/PN alternate.
-      const [existing] = (await this.prismaRepository.$queryRaw(
-        fullKeyQuery(this.instanceId, { remoteJid: key.remoteJid, id: key.id, fromMe: key.fromMe }),
-      )) as Message[];
+      findStored: async () =>
+        (
+          (await this.prismaRepository.$queryRaw(
+            fullKeyQuery(this.instanceId, { remoteJid: key.remoteJid, id: key.id, fromMe: key.fromMe }),
+          )) as Message[]
+        )[0],
+    });
 
-      if (!existing) {
-        throw error;
-      }
-
+    if (!result.created) {
       this.logger.verbose(`Message ${key.id} already stored, skipping duplicate insert`);
-      return { message: existing, created: false };
     }
+    return result;
   }
 
   /**
