@@ -1,3 +1,14 @@
+# 3.6.0 (2026-12-10)
+
+### Changed
+
+* **Baileys upgraded from 7.1.0 to 7.2.0** (including 7.1.1). Stored sessions keep working without a new QR scan. Our Baileys patch is unchanged: the push-name presence fix (3.3.1) and the ten-year history request (3.2.0).
+* **Stream errors are mapped like WhatsApp Web.** A `<conflict>` other than `replaced` (such as the device being removed from the phone) and code 516 now close with 401, so the instance is logged out and its session cleaned up, instead of being retried as 440 until `RECONNECT_CONFLICT_LIMIT`. A stream error with neither a code nor a conflict now closes with 408 instead of 500; both are retried.
+* **A refused pairing-code request no longer stops the QR code.** Baileys now throws when WhatsApp refuses a pairing code (for example `rate-overlimit`). The error is logged and the QR code is still sent, with `pairingCode: null`.
+* **Pre-keys are uploaded like WhatsApp Web:** a full batch of 812 instead of 5 whenever the server runs low.
+* **Media uploads give up on a host after 60 seconds without progress** and try the next one.
+* **Message secrets stay out of the auth store.** Baileys 7.2.0 keeps the secret of every sent, received and history-synced message in the auth key store, with no age limit; for us that would be one Redis hash field (or file) per message per instance. We already keep message secrets in Postgres, so poll votes, encrypted reactions and edits are still decrypted from there, as in 3.5.x.
+
 # 3.5.1 (2026-12-07)
 
 ### Fixed

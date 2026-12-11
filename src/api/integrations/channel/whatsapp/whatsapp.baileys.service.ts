@@ -95,6 +95,7 @@ import { sendTelemetry } from '@utils/sendTelemetry';
 import useMultiFileAuthStatePrisma from '@utils/use-multi-file-auth-state-prisma';
 import { AuthStateProvider } from '@utils/use-multi-file-auth-state-provider-files';
 import { useMultiFileAuthStateRedisDb } from '@utils/use-multi-file-auth-state-redis-db';
+import { withoutMessageSecrets } from '@utils/without-message-secrets';
 import axios from 'axios';
 import makeWASocket, {
   AnyMessageContent,
@@ -628,7 +629,14 @@ export class BaileysStartupService extends ChannelStartupService {
 
       if (this.phoneNumber) {
         await delay(1000);
-        this.instance.qrcode.pairingCode = await this.client.requestPairingCode(this.phoneNumber);
+        // Since Baileys 7.2.0 this throws when WhatsApp refuses the request (e.g. rate-overlimit). Send the QR code
+        // without a pairing code rather than skip it.
+        try {
+          this.instance.qrcode.pairingCode = await this.client.requestPairingCode(this.phoneNumber);
+        } catch (error) {
+          this.logger.warn(`Pairing code request refused: ${error?.message ?? error}`);
+          this.instance.qrcode.pairingCode = null;
+        }
       } else {
         this.instance.qrcode.pairingCode = null;
       }
@@ -1070,7 +1078,10 @@ export class BaileysStartupService extends ChannelStartupService {
       printQRInTerminal: false,
       auth: {
         creds: this.instance.authState.state.creds,
-        keys: makeCacheableSignalKeyStore(this.instance.authState.state.keys, P({ level: 'error' }) as any),
+        // Outermost, so message secrets skip the cacheable store's in-memory cache too.
+        keys: withoutMessageSecrets(
+          makeCacheableSignalKeyStore(this.instance.authState.state.keys, P({ level: 'error' }) as any),
+        ),
       },
       msgRetryCounterCache: this.msgRetryCounterCache,
       generateHighQualityLinkPreview: true,
