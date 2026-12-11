@@ -48,6 +48,12 @@ export function cleanContactName(value: unknown): string | undefined {
   return cleaned || undefined;
 }
 
+/**
+ * `Chat.name` is VARCHAR(100) too, and its value (a group subject, or a contact's address-book or push name) comes
+ * from WhatsApp just the same. Chats are inserted in batches, so one long name used to lose the whole batch (see #60).
+ */
+export const cleanChatName = cleanContactName;
+
 /** The JID's local part, the digits a nameless row is stored with. */
 export function fallbackContactName(jid: string): string {
   return jid.split('@')[0];

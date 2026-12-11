@@ -174,7 +174,13 @@ import { BaileysMessageProcessor } from './baileysMessage.processor';
 import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './browser.identity';
 import { ConnectionHealth, ConnectionHealthReport, LiveState } from './connection-health';
 import { ConnectionWatchdog, WATCHDOG_CHECK_INTERVAL_MS, WatchdogReport } from './connection-watchdog';
-import { bestNamesByJid, fallbackContactName, PickedContactName, shouldReplaceContactName } from './contact-names';
+import {
+  bestNamesByJid,
+  cleanChatName,
+  fallbackContactName,
+  PickedContactName,
+  shouldReplaceContactName,
+} from './contact-names';
 import { groupQueryFailureOf } from './group-query-error';
 import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './message-lookup';
 import { pairingRefusalOf } from './pairing-refusal';
@@ -1437,7 +1443,7 @@ export class BaileysStartupService extends ChannelStartupService {
         .map((chat) => ({
           remoteJid: chat.id,
           instanceId: this.instanceId,
-          name: chat.name,
+          name: cleanChatName(chat.name),
           unreadMessages: chat.unreadCount !== undefined ? chat.unreadCount : 0,
           ...this.chatStateFrom(chat),
         }));
@@ -1724,7 +1730,7 @@ export class BaileysStartupService extends ChannelStartupService {
           chatsRaw.push({
             remoteJid: chat.id,
             instanceId: this.instanceId,
-            name: chat.name,
+            name: cleanChatName(chat.name),
             unreadMessages: historyUnreadCounts.get(chat.id) ?? 0,
             ...state,
           });
@@ -1922,20 +1928,21 @@ export class BaileysStartupService extends ChannelStartupService {
             select: { id: true, name: true },
           });
 
+          const chatName = cleanChatName(received.pushName);
+
           if (
             existingChat &&
-            received.pushName &&
-            existingChat.name !== received.pushName &&
-            received.pushName.trim().length > 0 &&
+            chatName &&
+            existingChat.name !== chatName &&
             !received.key.fromMe &&
             !received.key.remoteJid.includes('@g.us')
           ) {
-            this.sendDataWebhook(Events.CHATS_UPSERT, [{ ...existingChat, name: received.pushName }]);
+            this.sendDataWebhook(Events.CHATS_UPSERT, [{ ...existingChat, name: chatName }]);
             if (this.configService.get<Database>('DATABASE').SAVE_DATA.CHATS) {
               try {
                 await this.prismaRepository.chat.update({
                   where: { id: existingChat.id },
-                  data: { name: received.pushName },
+                  data: { name: chatName },
                 });
               } catch {
                 this.logger.verbose(`Chat insert record ignored: ${received.key.remoteJid} - ${this.instanceId}`);

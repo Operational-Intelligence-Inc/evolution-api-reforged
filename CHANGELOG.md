@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixed
+
+* **A chat name over 100 characters no longer loses a whole batch of chats** (#60). `Chat.name` is `VARCHAR(100)`, and `chats.upsert` and history sync insert chats a few hundred at a time, so one long name (usually an address-book or push name) failed the whole insert. Production lost three batches of about 300 to 400 chats this way in one week. Chat names now get the same cleaning as contact names since 3.3.4: NUL removed, trimmed, cut to 100 characters (by code point). This also applies when a received message's push name renames a chat.
+
 # 3.6.4 (2026-12-11)
 
 ### Changed
