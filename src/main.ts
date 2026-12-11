@@ -79,6 +79,8 @@ async function bootstrap() {
   app.use(
     (err: Error, req: Request, res: Response, next: NextFunction) => {
       if (err) {
+        // A machine-readable cause from a fixed set (see InternalServerErrorWithReasonException), when the route gives one.
+        const reason = typeof err['reason'] === 'string' ? { reason: err['reason'] } : {};
         const webhook = configService.get<Webhook>('WEBHOOK');
 
         if (webhook.EVENTS.ERRORS_WEBHOOK && webhook.EVENTS.ERRORS_WEBHOOK != '' && webhook.EVENTS.ERRORS) {
@@ -96,6 +98,7 @@ async function bootstrap() {
               status: err['status'] || 500,
               response: {
                 message: err['message'] || 'Internal Server Error',
+                ...reason,
               },
             },
             date_time: now,
@@ -116,6 +119,7 @@ async function bootstrap() {
           error: err['error'] || 'Internal Server Error',
           response: {
             message: err['message'] || 'Internal Server Error',
+            ...reason,
           },
         });
       }
