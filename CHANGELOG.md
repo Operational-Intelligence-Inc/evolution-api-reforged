@@ -1,3 +1,10 @@
+# 3.6.2 (2026-12-10)
+
+### Fixed
+
+* **Routes that need WhatsApp answer `400 The "<name>" instance is not connected` when the instance has no socket** (#116). Instances stored as `close` are loaded at boot without connecting, so calls such as `GET /group/participants` threw `TypeError: Cannot read properties of undefined` and answered with that text under a misleading status (404 "No participants", 500, …). This covers every `/message`, `/group` and `/business` route, `/label/handleLabel`, and the `/chat` routes that act on WhatsApp (read, archive, unread, delete, edit, presence, block, business profile, profile name/status/picture, privacy). Routes served from the database (`findMessages`, `findChats`, `findContacts`, `findStatusMessage`, `findChatByRemoteJid`, `findLabels`, `whatsappNumbers`, `fetchProfile`, `fetchProfilePictureUrl`, `getBase64FromMediaMessage`, `lidMapping`) are unchanged.
+* **`GET /group/participants` and `GET /group/findGroupInfos` say why WhatsApp refused.** A group this account is not a participant of now answers `403` and an unknown group `404`, instead of `404 ["No participants", "Error: forbidden"]`. Other failures answer `500` with a generic message; the error text no longer reaches the response. A refusal is logged as a one-line warning instead of an ERROR with the full stack.
+
 # 3.6.1 (2026-12-10)
 
 ### Added

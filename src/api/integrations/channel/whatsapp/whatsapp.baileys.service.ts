@@ -80,7 +80,7 @@ import {
   S3,
   Watchdog,
 } from '@config/env.config';
-import { BadRequestException, InternalServerErrorException, NotFoundException } from '@exceptions';
+import { BadRequestException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@exceptions';
 import ffmpegPath from '@ffmpeg-installer/ffmpeg';
 import { Boom } from '@hapi/boom';
 import { createId as cuid } from '@paralleldrive/cuid2';
@@ -169,6 +169,7 @@ import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './b
 import { ConnectionHealth, ConnectionHealthReport, LiveState } from './connection-health';
 import { ConnectionWatchdog, WATCHDOG_CHECK_INTERVAL_MS, WatchdogReport } from './connection-watchdog';
 import { bestNamesByJid, fallbackContactName, PickedContactName, shouldReplaceContactName } from './contact-names';
+import { groupQueryFailureOf } from './group-query-error';
 import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './message-lookup';
 import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
@@ -5136,9 +5137,37 @@ export class BaileysStartupService extends ChannelStartupService {
 
       return meta;
     } catch (error) {
-      this.logger.error(error);
+      this.logGroupQueryFailure(error, groupJid, 'metadata');
       return null;
     }
+  }
+
+  /**
+   * A refused or unknown group is expected (WhatsApp answers `forbidden` once the account has left), so it is a
+   * one-line warning; anything else is logged in full. See `groupQueryFailureOf`.
+   */
+  private logGroupQueryFailure(error: unknown, groupJid: string, what: string) {
+    const failure = groupQueryFailureOf(error);
+    if (failure === 'forbidden') {
+      this.logger.warn(`Group ${what} for ${groupJid}: refused by WhatsApp, this account is not a participant`);
+    } else if (failure === 'not-found') {
+      this.logger.warn(`Group ${what} for ${groupJid}: group not found`);
+    } else {
+      this.logger.error(error);
+    }
+    return failure;
+  }
+
+  /** Answers a failed group query with 403 / 404 / 500, without putting the error's text in the response. */
+  private throwGroupQueryFailure(error: unknown, groupJid: string, what: string): never {
+    const failure = this.logGroupQueryFailure(error, groupJid, what);
+    if (failure === 'forbidden') {
+      throw new ForbiddenException(`This account is not a participant of group "${groupJid}"`);
+    }
+    if (failure === 'not-found') {
+      throw new NotFoundException(`Group "${groupJid}" not found`);
+    }
+    throw new InternalServerErrorException(`Error fetching group ${what}`);
   }
 
   private getGroupMetadataCache = async (groupJid: string) => {
@@ -5266,7 +5295,7 @@ export class BaileysStartupService extends ChannelStartupService {
       if (reply === 'inner') {
         return;
       }
-      throw new NotFoundException('Error fetching group', error.toString());
+      this.throwGroupQueryFailure(error, id.groupJid, 'info');
     }
   }
 
@@ -5435,8 +5464,7 @@ export class BaileysStartupService extends ChannelStartupService {
 
       return { participants: parsedParticipants };
     } catch (error) {
-      this.logger.error(error);
-      throw new NotFoundException('No participants', error.toString());
+      this.throwGroupQueryFailure(error, id.groupJid, 'participants');
     }
   }
 

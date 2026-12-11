@@ -1,5 +1,6 @@
 import { RouterBroker } from '@api/abstract/abstract.router';
 import { HandleLabelDto, LabelDto } from '@api/dto/label.dto';
+import { instanceSocketGuard } from '@api/guards/instance.guard';
 import { labelController } from '@api/server.module';
 import { handleLabelSchema } from '@validate/validate.schema';
 import { RequestHandler, Router } from 'express';
@@ -20,7 +21,7 @@ export class LabelRouter extends RouterBroker {
 
         return res.status(HttpStatus.OK).json(response);
       })
-      .post(this.routerPath('handleLabel'), ...guards, async (req, res) => {
+      .post(this.routerPath('handleLabel'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<HandleLabelDto>({
           request: req,
           schema: handleLabelSchema,
