@@ -14,3 +14,4 @@ import './pairing-refusal.test';
 import './instance-socket.test';
 import './group-query-error.test';
 import './strip-nul.test';
+import './message-insert.test';
