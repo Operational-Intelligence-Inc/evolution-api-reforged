@@ -3,6 +3,8 @@
 ### Fixed
 
 * **A chat name over 100 characters no longer loses a whole batch of chats** (#60). `Chat.name` is `VARCHAR(100)`, and `chats.upsert` and history sync insert chats a few hundred at a time, so one long name (usually an address-book or push name) failed the whole insert. Production lost three batches of about 300 to 400 chats this way in one week. Chat names now get the same cleaning as contact names since 3.3.4: NUL removed, trimmed, cut to 100 characters (by code point). This also applies when a received message's push name renames a chat.
+* **A message containing a NUL character is stored instead of lost** (#60). Postgres refuses `\u0000` in jsonb, so a message whose text or context carried one failed its insert: a live message was lost (and its error skipped the rest of its `messages.upsert` batch), and history sync dropped it after its row-by-row retry. In production that lost about 20 history messages across two accounts in one day. NUL is now removed from `message` and `contextInfo` before a message is stored or sent in a webhook.
+* **`Message.pushName` and the contact name written from a received message get the same cleaning as contact names** (NUL removed, cut to 100 characters).
 
 # 3.6.4 (2026-12-11)
 
