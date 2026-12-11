@@ -1,3 +1,15 @@
+# 3.6.4 (2026-12-11)
+
+### Changed
+
+* **Baileys upgraded from 7.2.0 to 7.2.1.** Stored sessions keep working without a new QR scan. Upstream now fixes half of our push-name presence patch (3.3.1): it no longer sends a presence on credential updates that carry no new name. The other half is still ours: a new push name, as on a fresh pairing, is sent with an explicit `unavailable` type (or `available` with `alwaysOnline`), since an untyped presence still marks the session online. The ten-year history request (3.2.0) is unchanged. Notable upstream fixes:
+  * `POST /business/getCatalog` and `POST /business/getCollections` use WhatsApp Web's GraphQL queries; the old IQ no longer got an answer and timed out.
+  * A message no longer fails to send when WhatsApp refuses the keys of one of the recipient's devices (e.g. a removed companion); it goes to the devices that have a session.
+  * Sessions with known LIDs are no longer force-refreshed on almost every send.
+  * Replies in a 1:1 chat no longer carry the quoted chat's JID when it is the same chat under its LID/PN alias, which made mobile clients drop the quote.
+  * Sent videos carry duration and size, and stickers their animated flag, read from the file.
+  * `music-metadata` is no longer a dependency; audio duration is read from the file headers.
+
 # 3.6.3 (2026-12-10)
 
 ### Added
