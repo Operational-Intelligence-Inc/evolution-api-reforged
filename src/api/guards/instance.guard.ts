@@ -1,5 +1,6 @@
 import { InstanceDto } from '@api/dto/instance.dto';
 import { matchedRoute, ROUTE_CREATE_INSTANCE, ROUTE_FETCH_INSTANCES } from '@api/guards/auth.guard';
+import { lacksSocket } from '@api/guards/instance-socket';
 import { cache, prismaRepository, waMonitor } from '@api/server.module';
 import { CacheConf, configService } from '@config/env.config';
 import { BadRequestException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@exceptions';
@@ -51,6 +52,20 @@ export async function instanceLoggedGuard(req: Request, _: Response, next: NextF
     if (waMonitor.waInstances[instance.instanceName]) {
       delete waMonitor.waInstances[instance.instanceName];
     }
+  }
+
+  next();
+}
+
+/**
+ * For routes that need a live WhatsApp socket. Must run after `authGuard`, so an unauthenticated caller can't probe
+ * an instance's connection state. See `lacksSocket`.
+ */
+export async function instanceSocketGuard(req: Request, _: Response, next: NextFunction) {
+  const { instanceName } = req.params as unknown as InstanceDto;
+
+  if (lacksSocket(waMonitor.waInstances[instanceName])) {
+    throw new BadRequestException(`The "${instanceName}" instance is not connected`);
   }
 
   next();

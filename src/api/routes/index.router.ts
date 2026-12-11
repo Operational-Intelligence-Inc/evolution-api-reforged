@@ -1,5 +1,5 @@
 import { authGuard } from '@api/guards/auth.guard';
-import { instanceExistsGuard, instanceLoggedGuard } from '@api/guards/instance.guard';
+import { instanceExistsGuard, instanceLoggedGuard, instanceSocketGuard } from '@api/guards/instance.guard';
 import Telemetry from '@api/guards/telemetry.guard';
 import { ChannelRouter } from '@api/integrations/channel/channel.router';
 import { ChatbotRouter } from '@api/integrations/chatbot/chatbot.router';
@@ -39,6 +39,8 @@ const router: Router = Router();
 const serverConfig = configService.get('SERVER');
 const databaseConfig = configService.get<Database>('DATABASE');
 const guards = [instanceExistsGuard, instanceLoggedGuard, authGuard['apikey']];
+// Routes that call the WhatsApp socket. Read-only routes served from the database stay on `guards`.
+const socketGuards = [...guards, instanceSocketGuard];
 
 const telemetry = new Telemetry();
 
@@ -215,11 +217,11 @@ router
     });
   })
   .use('/instance', new InstanceRouter(configService, ...guards).router)
-  .use('/message', new MessageRouter(...guards).router)
+  .use('/message', new MessageRouter(...socketGuards).router)
   .use('/call', new CallRouter(...guards).router)
   .use('/chat', new ChatRouter(...guards).router)
-  .use('/business', new BusinessRouter(...guards).router)
-  .use('/group', new GroupRouter(...guards).router)
+  .use('/business', new BusinessRouter(...socketGuards).router)
+  .use('/group', new GroupRouter(...socketGuards).router)
   .use('/template', new TemplateRouter(configService, ...guards).router)
   .use('/settings', new SettingsRouter(...guards).router)
   .use('/proxy', new ProxyRouter(...guards).router)
