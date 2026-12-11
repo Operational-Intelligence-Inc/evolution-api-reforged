@@ -80,7 +80,13 @@ import {
   S3,
   Watchdog,
 } from '@config/env.config';
-import { BadRequestException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@exceptions';
+import {
+  BadRequestException,
+  ForbiddenException,
+  InternalServerErrorException,
+  InternalServerErrorWithReasonException,
+  NotFoundException,
+} from '@exceptions';
 import ffmpegPath from '@ffmpeg-installer/ffmpeg';
 import { Boom } from '@hapi/boom';
 import { createId as cuid } from '@paralleldrive/cuid2';
@@ -5158,7 +5164,10 @@ export class BaileysStartupService extends ChannelStartupService {
     return failure;
   }
 
-  /** Answers a failed group query with 403 / 404 / 500, without putting the error's text in the response. */
+  /**
+   * Answers a failed group query with 403 / 404, or 500 with a `reason` from a fixed set (`rate-overlimit`,
+   * `connection-closed`, `timed-out`, `unknown`), without putting the error's text in the response.
+   */
   private throwGroupQueryFailure(error: unknown, groupJid: string, what: string): never {
     const failure = this.logGroupQueryFailure(error, groupJid, what);
     if (failure === 'forbidden') {
@@ -5167,7 +5176,7 @@ export class BaileysStartupService extends ChannelStartupService {
     if (failure === 'not-found') {
       throw new NotFoundException(`Group "${groupJid}" not found`);
     }
-    throw new InternalServerErrorException(`Error fetching group ${what}`);
+    throw new InternalServerErrorWithReasonException(failure, `Error fetching group ${what}`);
   }
 
   private getGroupMetadataCache = async (groupJid: string) => {

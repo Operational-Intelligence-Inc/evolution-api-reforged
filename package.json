@@ -1,6 +1,6 @@
 {
   "name": "evolution-api",
-  "version": "3.6.2",
+  "version": "3.6.3",
   "description": "Rest api for communication with WhatsApp",
   "main": "./dist/main.js",
   "type": "commonjs",
