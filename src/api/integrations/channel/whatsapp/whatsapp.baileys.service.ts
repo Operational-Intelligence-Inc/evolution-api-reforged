@@ -98,6 +98,7 @@ import { getOnWhatsappCache, saveOnWhatsappCache } from '@utils/onWhatsappCache'
 import { sentStatusAdvances, sentStatusesBelow, status } from '@utils/renderStatus';
 import { safeFetchMedia, SafeFetchMediaResult, UnsafeMediaUrlError } from '@utils/safeFetchMedia';
 import { sendTelemetry } from '@utils/sendTelemetry';
+import { stripNul } from '@utils/strip-nul';
 import useMultiFileAuthStatePrisma from '@utils/use-multi-file-auth-state-prisma';
 import { AuthStateProvider } from '@utils/use-multi-file-auth-state-provider-files';
 import { useMultiFileAuthStateRedisDb } from '@utils/use-multi-file-auth-state-redis-db';
@@ -174,8 +175,16 @@ import { BaileysMessageProcessor } from './baileysMessage.processor';
 import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './browser.identity';
 import { ConnectionHealth, ConnectionHealthReport, LiveState } from './connection-health';
 import { ConnectionWatchdog, WATCHDOG_CHECK_INTERVAL_MS, WatchdogReport } from './connection-watchdog';
-import { bestNamesByJid, fallbackContactName, PickedContactName, shouldReplaceContactName } from './contact-names';
+import {
+  bestNamesByJid,
+  cleanChatName,
+  cleanContactName,
+  fallbackContactName,
+  PickedContactName,
+  shouldReplaceContactName,
+} from './contact-names';
 import { groupQueryFailureOf } from './group-query-error';
+import { insertUnlessStored } from './message-insert';
 import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './message-lookup';
 import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
@@ -1437,7 +1446,7 @@ export class BaileysStartupService extends ChannelStartupService {
         .map((chat) => ({
           remoteJid: chat.id,
           instanceId: this.instanceId,
-          name: chat.name,
+          name: cleanChatName(chat.name),
           unreadMessages: chat.unreadCount !== undefined ? chat.unreadCount : 0,
           ...this.chatStateFrom(chat),
         }));
@@ -1724,7 +1733,7 @@ export class BaileysStartupService extends ChannelStartupService {
           chatsRaw.push({
             remoteJid: chat.id,
             instanceId: this.instanceId,
-            name: chat.name,
+            name: cleanChatName(chat.name),
             unreadMessages: historyUnreadCounts.get(chat.id) ?? 0,
             ...state,
           });
@@ -1922,20 +1931,21 @@ export class BaileysStartupService extends ChannelStartupService {
             select: { id: true, name: true },
           });
 
+          const chatName = cleanChatName(received.pushName);
+
           if (
             existingChat &&
-            received.pushName &&
-            existingChat.name !== received.pushName &&
-            received.pushName.trim().length > 0 &&
+            chatName &&
+            existingChat.name !== chatName &&
             !received.key.fromMe &&
             !received.key.remoteJid.includes('@g.us')
           ) {
-            this.sendDataWebhook(Events.CHATS_UPSERT, [{ ...existingChat, name: received.pushName }]);
+            this.sendDataWebhook(Events.CHATS_UPSERT, [{ ...existingChat, name: chatName }]);
             if (this.configService.get<Database>('DATABASE').SAVE_DATA.CHATS) {
               try {
                 await this.prismaRepository.chat.update({
                   where: { id: existingChat.id },
-                  data: { name: received.pushName },
+                  data: { name: chatName },
                 });
               } catch {
                 this.logger.verbose(`Chat insert record ignored: ${received.key.remoteJid} - ${this.instanceId}`);
@@ -2242,7 +2252,7 @@ export class BaileysStartupService extends ChannelStartupService {
             instanceId: string;
           } = {
             remoteJid: received.key.remoteJid,
-            pushName: received.key.fromMe ? '' : received.key.fromMe == null ? '' : received.pushName,
+            pushName: received.key.fromMe ? '' : received.key.fromMe == null ? '' : cleanContactName(received.pushName),
             profilePicUrl: (await this.profilePicture(received.key.remoteJid)).profilePictureUrl,
             instanceId: this.instanceId,
           };
@@ -5595,26 +5605,32 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private async insertMessageOnce(data: any): Promise<{ message: Message; created: boolean }> {
-    try {
-      return { message: await this.prismaRepository.message.create({ data }), created: true };
-    } catch (error) {
-      if (error?.code !== 'P2002') {
-        throw error;
-      }
+    const key = (data?.key ?? {}) as { id?: string; remoteJid?: string; fromMe?: boolean };
+    // Typed loosely: createManyAndReturn exists only in a client generated for PostgreSQL.
+    const messages = this.prismaRepository.message as unknown as {
+      createManyAndReturn: (args: { data: any[]; skipDuplicates: boolean }) => Promise<Message[]>;
+    };
+    const postgres = ['postgresql', 'psql_bouncer'].includes(this.configService.get<Database>('DATABASE').PROVIDER);
 
-      const key = (data?.key ?? {}) as { id?: string; remoteJid?: string; fromMe?: boolean };
+    const result = await insertUnlessStored<Message>({
+      // ON CONFLICT DO NOTHING: a duplicate is an empty result, not an ERROR in the Postgres log (#61).
+      insertSkippingDuplicate: postgres
+        ? () => messages.createManyAndReturn({ data: [data], skipDuplicates: true })
+        : undefined,
+      insert: () => this.prismaRepository.message.create({ data }),
       // The row that holds the unique key: its exact remoteJid, not the LID/PN alternate.
-      const [existing] = (await this.prismaRepository.$queryRaw(
-        fullKeyQuery(this.instanceId, { remoteJid: key.remoteJid, id: key.id, fromMe: key.fromMe }),
-      )) as Message[];
+      findStored: async () =>
+        (
+          (await this.prismaRepository.$queryRaw(
+            fullKeyQuery(this.instanceId, { remoteJid: key.remoteJid, id: key.id, fromMe: key.fromMe }),
+          )) as Message[]
+        )[0],
+    });
 
-      if (!existing) {
-        throw error;
-      }
-
+    if (!result.created) {
       this.logger.verbose(`Message ${key.id} already stored, skipping duplicate insert`);
-      return { message: existing, created: false };
     }
+    return result;
   }
 
   /**
@@ -5699,14 +5715,17 @@ export class BaileysStartupService extends ChannelStartupService {
 
     const messageRaw = {
       key: message.key, // Save key exactly as it comes from Baileys
+      // "Message".pushName is VARCHAR(100), and Postgres refuses NUL in it and in the jsonb columns (see #60).
       pushName:
-        message.pushName ||
-        (message.key.fromMe
-          ? 'Você'
-          : message?.participant || (message.key?.participant ? message.key.participant.split('@')[0] : null)),
+        cleanContactName(
+          message.pushName ||
+            (message.key.fromMe
+              ? 'Você'
+              : message?.participant || (message.key?.participant ? message.key.participant.split('@')[0] : null)),
+        ) ?? null,
       status: status[message.status],
-      message: this.deserializeMessageBuffers({ ...message.message }),
-      contextInfo: this.deserializeMessageBuffers(contentMsg?.contextInfo),
+      message: stripNul(this.deserializeMessageBuffers({ ...message.message })),
+      contextInfo: stripNul(this.deserializeMessageBuffers(contentMsg?.contextInfo)),
       messageType: contentType || 'unknown',
       messageTimestamp: Long.isLong(message.messageTimestamp)
         ? message.messageTimestamp.toNumber()

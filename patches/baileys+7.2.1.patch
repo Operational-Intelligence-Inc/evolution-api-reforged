@@ -1,5 +1,5 @@
 diff --git a/node_modules/baileys/lib/Socket/socket.js b/node_modules/baileys/lib/Socket/socket.js
-index 4700944..1df2769 100644
+index 9b3bb3b..1937b81 100644
 --- a/node_modules/baileys/lib/Socket/socket.js
 +++ b/node_modules/baileys/lib/Socket/socket.js
 @@ -20,7 +20,7 @@ import { executeWMexQuery } from './mex.js';
@@ -11,21 +11,14 @@ index 4700944..1df2769 100644
      const publicWAMBuffer = new BinaryInfo();
      let serverTimeOffsetMs = 0;
      const uqTagId = generateMdTagPrefix();
-@@ -1417,12 +1417,14 @@ export const makeSocket = (config) => {
-     // update credentials when required
-     ev.on('creds.update', update => {
-         const name = update.me?.name;
--        // if name has just been received
--        if (creds.me?.name !== name) {
-+        // Evolution fork: announce the push name only when this update carries a new one, and with an explicit type.
-+        // Upstream sends an untyped presence (which means "available") on almost every creds.update, because most carry
-+        // no `me`. That marked the session online despite markOnlineOnConnect: false and muted phone notifications.
-+        if (name && creds.me?.name !== name) {
+@@ -1423,7 +1423,9 @@ export const makeSocket = (config) => {
              logger.debug({ name }, 'updated pushName');
              sendNode({
                  tag: 'presence',
--                attrs: { name: name }
-+                attrs: { name: name, type: markOnlineOnConnect ? 'available' : 'unavailable' }
+-                attrs: { name }
++                // Evolution fork: type the presence. Untyped, it still means "available", so a new push name (as on a
++                // fresh pairing) marked the session online despite markOnlineOnConnect: false and muted phone notifications.
++                attrs: { name, type: markOnlineOnConnect ? 'available' : 'unavailable' }
              }).catch(err => {
                  logger.warn({ trace: err.stack }, 'error in sending presence update on name change');
              });
